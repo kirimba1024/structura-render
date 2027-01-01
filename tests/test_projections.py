@@ -31,6 +31,15 @@ def test_sparse_projection_matches_existing_dense_reference(view, mode):
     np.testing.assert_array_equal(np.asarray(actual), expected)
 
 
+def test_projection_saves_the_returned_image(tmp_path):
+    path = tmp_path / "plan.png"
+    src = sample()
+    image = render_projection(src, path, depth=(0, 1), transparent=True)
+    with Image.open(path) as saved:
+        np.testing.assert_array_equal(saved, image)
+    np.testing.assert_array_equal(image, render_projection(src, depth=(0, 1), transparent=True))
+
+
 def test_projection_does_not_allocate_a_volume():
     src = sample((3, 1_000_000_000, 5))
     image = render_projection(src, view="top", scale=1)

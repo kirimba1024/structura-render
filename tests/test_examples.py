@@ -6,14 +6,21 @@ import pytest
 from structura_core import Structure, load_structure
 from structura_core.export_schematic import export_schematic
 
-from structura_render import render_projection
+from structura_render import render, render_projection
 from structura_render.entities import SUPPORTED_ENTITY_TYPES
 from structura_render.examples import copy_examples
 
 
 def test_examples_are_compact_valid_and_complete(tmp_path):
     copied = copy_examples(tmp_path, showcase=True)
-    assert sum(path.stat().st_size for path in copied) < 65536
+    gallery = {'cat.nbt': (21, 24, 19), 'lighthouse.nbt': (27, 36, 25), 'mill.nbt': (23, 31, 19)}
+    assert sum(p.stat().st_size for p in copied if p.name not in gallery) < 65536
+    assert sum(p.stat().st_size for p in copied if p.name in gallery) < 32768
+    for name, size in gallery.items():
+        src = load_structure(tmp_path / name)
+        assert src.size == size and src.data_version == 3955
+        preview = render(src, window=64, no_textures=True, transparent=True)
+        assert preview.getbbox() is not None
     report = json.loads((tmp_path / 'coverage.json').read_text())
     for name, expected in report['files'].items():
         path = tmp_path / name

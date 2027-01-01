@@ -112,3 +112,19 @@ def test_failed_publication_preserves_existing_model(tmp_path, monkeypatch, writ
         writer(scene("blue"), output)
 
     assert all(p.read_bytes() == data for p, data in files.items())
+
+
+@pytest.mark.parametrize("writer,suffix", [(write_gltf, "gltf"), (write_obj, "obj")])
+def test_resource_names_do_not_collide_or_overwrite_modified_files(tmp_path, writer, suffix):
+    first, second = [writer(scene("red"), tmp_path / f"{stem}.{suffix}") for stem in ("a b", "a_b")]
+    folders = sorted(tmp_path.glob("*.assets"))
+    assert len(folders) == 2
+    resources = [next(directory.iterdir()) for directory in folders]
+    for resource in resources:
+        resource.write_bytes(b"modified")
+    for path in (first, second):
+        before = path.read_bytes()
+        with pytest.raises(FileExistsError, match="existing resource"):
+            writer(scene("red"), path)
+        assert path.read_bytes() == before
+    assert all(resource.read_bytes() == b"modified" for resource in resources)

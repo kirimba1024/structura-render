@@ -205,6 +205,11 @@ def double_sided_triangles(tris):
 
 def material_groups(mesh, texture=None):
     """Yield compact quad buffers for each alpha mode, retaining vertex UVs."""
+    for mode, points, quads, uv, _ in material_buffers(mesh, texture):
+        yield mode, points, quads, uv
+
+
+def material_buffers(mesh, texture=None):
     if isinstance(mesh, TexturedMesh):
         quads, modes, coordinates = mesh.quads, mesh.alpha_modes, mesh.uv
     else:
@@ -212,10 +217,11 @@ def material_groups(mesh, texture=None):
         modes = mesh.cell_data.get("alpha_mode")
         if modes is None:
             modes = np.full(len(quads), ALPHA_MODES.index(alpha_mode(texture.to_array())))
+    shading = mesh.shading if isinstance(mesh, TexturedMesh) else None
     for mode in np.unique(modes):
         selected = quads[modes == mode]
         used, indices = np.unique(selected.ravel(), return_inverse=True)
         yield (
             ALPHA_MODES[int(mode)], mesh.points[used], indices.reshape(-1, 4),
-            coordinates[used],
+            coordinates[used], shading[used] if shading is not None else None,
         )

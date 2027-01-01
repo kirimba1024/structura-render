@@ -9,13 +9,14 @@ from typing import Literal, Optional, Union
 import numpy as np
 from PIL import Image
 from structura_core import Structure
-from structura_core.limits import DEFAULT_MAX_BLOCKS
+from structura_core.limits import DEFAULT_MAX_BLOCKS, DEFAULT_MAX_NBT_BYTES
 
 from .camera import framing_distance, orthographic_scale
 from .diagnostics import RenderWarning
 from .export_io import write_image
 from .geometry import DEFAULT_MAX_ATLAS_SIZE, DEFAULT_MAX_VOXELS
 from .projection_grid import DEFAULT_MAX_PIXELS, check_pixels
+from .legacy_input import add_input_options, input_options, load_structure
 from .textures import TextureBank
 
 
@@ -29,7 +30,10 @@ def render_hero(source: Union[str, PathLike[str], Structure], output: Optional[U
                 no_textures: bool = False, texture_bank: Optional[TextureBank] = None,
                 transparent: bool = False, orthographic: bool = False, max_pixels: int = DEFAULT_MAX_PIXELS,
                 max_voxels: int = DEFAULT_MAX_VOXELS, max_atlas_size: int = DEFAULT_MAX_ATLAS_SIZE,
-                strict: bool = False) -> Image.Image:
+                strict: bool = False,
+                region: Optional[str] = None, palette_index: Optional[int] = None,
+                source_data_version: Optional[int] = None, max_blocks: int = DEFAULT_MAX_BLOCKS,
+                max_nbt_bytes: int = DEFAULT_MAX_NBT_BYTES) -> Image.Image:
     """Return a Pillow image from a path or Structure; optionally save it atomically."""
     if isinstance(window, bool) or not isinstance(window, int) or window <= 0:
         raise ValueError("window must be a positive integer")
@@ -38,15 +42,18 @@ def render_hero(source: Union[str, PathLike[str], Structure], output: Optional[U
         raise ValueError("camera angles must be finite and zoom must be finite and positive")
     if color_mode not in {"family", "block"}:
         raise ValueError("color_mode must be 'family' or 'block'")
-    import pyvista as pv
+    try:
+        import pyvista as pv
+    except ModuleNotFoundError as error:
+        raise ModuleNotFoundError("PNG rendering needs pip install 'structura-render[hero]'", name=error.name) from error
 
-    from .legacy_input import load_structure
     from .mesh import build_scene_geometry
     from .textures import MISSING_ASSETS_MESSAGE
 
+    src = load_structure(source, region=region, palette_index=palette_index, source_data_version=source_data_version,
+                         max_blocks=max_blocks, max_nbt_bytes=max_nbt_bytes, strict=strict)
     if not pv.system_supports_plotting():
-        raise PlottingUnavailableError("no supported plotting backend")
-    src = load_structure(source, strict=strict)
+        raise PlottingUnavailableError("no supported plotting backend. Use structura-render iso for a CPU preview")
     bank = None
     if not no_textures:
         bank = texture_bank if texture_bank is not None else TextureBank()
@@ -110,8 +117,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("src")
     parser.add_argument("output")
-    parser.add_argument("--region", help="one named Litematic region")
-    parser.add_argument("--max-blocks", type=int, default=DEFAULT_MAX_BLOCKS)
+    add_input_options(parser)
     parser.add_argument("--color-mode", choices=("family", "block"), default="family")
     parser.add_argument("--window", type=int, default=1600)
     parser.add_argument("--azimuth", type=float, default=35.0)
@@ -126,13 +132,11 @@ def main(argv=None):
     parser.add_argument("--allow-skip", action="store_true", help="succeed without an image if plotting is unavailable")
     parser.add_argument("--strict", action="store_true", help="reject reported approximations before writing")
     args = parser.parse_args(argv)
-    from .legacy_input import load_structure
 
     try:
-        src = load_structure(args.src, region=args.region, max_blocks=args.max_blocks, strict=args.strict)
         with warnings.catch_warnings(record=True) as notices:
             warnings.simplefilter("always", RenderWarning)
-            render_hero(src, args.output, window=args.window, azimuth=args.azimuth,
+            render_hero(args.src, args.output, **input_options(args), window=args.window, azimuth=args.azimuth,
                         elevation=args.elevation, zoom=args.zoom, color_mode=args.color_mode,
                         no_textures=args.no_textures, transparent=args.transparent,
                         orthographic=args.orthographic, max_pixels=args.max_pixels,
@@ -144,7 +148,7 @@ def main(argv=None):
             print(f"hero render skipped: {error}")
             return
         parser.error(str(error))
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, ImportError, RuntimeError) as error:
         parser.error(str(error))
     print(args.output)
 

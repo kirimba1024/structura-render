@@ -1,100 +1,75 @@
 # structura-render
 
-**Minecraft structures, rendered like Minecraft.**
+Turn Minecraft builds into pictures, floor plans and 3D models with Python.
 
-Create textured previews, vector plans and portable 3D models from Minecraft
-structures. Textured previews and mesh exports share one geometry pipeline.
-Install only the output backends you need.
+| Lighthouse | Marmalade the cat | Sky mill |
+|:---:|:---:|:---:|
+| ![Lighthouse with a sailboat by the pier](https://raw.githubusercontent.com/kirimba1024/structura-render/main/docs/screenshots/lighthouse.png) | ![Ginger cat with a bell in a flower meadow](https://raw.githubusercontent.com/kirimba1024/structura-render/main/docs/screenshots/cat.png) | ![Windmill on a floating island with a waterfall](https://raw.githubusercontent.com/kirimba1024/structura-render/main/docs/screenshots/mill.png) |
 
-![Seven Minecraft structures with textured renders and six-view projections](https://raw.githubusercontent.com/kirimba1024/structura-render/main/docs/screenshots/structure-gallery.webp)
+## Make your first picture
 
-<sub>Builds: ProMcEngineering, Ohnoitswoody, Arolas, EdCr0w, GameBreaker, Zeira4424, DaveGR.</sub>
-
-## Quick start
-
-No Minecraft resources or graphics backend are needed for projections and SVG:
+All three builds come with the package. Try the cat first.
 
 ```bash
-pip install structura-render
-structura-render examples demo
-structura-render projections demo/demo.nbt demo/views.png
-structura-render svg demo/demo.nbt demo/floor.svg --view top --depth 1 4
+python -m pip install structura-render
+structura-render examples demo --showcase
+structura-render iso demo/cat.nbt demo/cat.png --transparent
 ```
 
-For textured previews and 3D export:
+Or use Python. Pass a file path or a [Core](https://github.com/kirimba1024/structura-core) `Structure`.
 
-```bash
-pip install "structura-render[hero,usdz]"
-structura-render png demo/demo.nbt demo/house.png --orthographic
-structura-render usdz demo/demo.nbt demo/house.usdz
+```python
+from structura_render import render
+
+image = render("demo/cat.nbt", "demo/cat.png", transparent=True)
 ```
 
-A launcher-installed Minecraft 1.21.1 client is detected automatically. For
-another client or resource pack, set `STRUCTURA_MINECRAFT_ASSETS` to its `.jar`
-or extracted `assets/minecraft` directory. Game assets are not bundled.
+You get a Pillow image. Leave out the second path to keep it in memory.
+
+## With or without Minecraft
+
+| Coloured blocks · `no_textures=True` | Local Java textures · automatic |
+|:---:|:---:|
+| ![The demo house in flat colours](https://raw.githubusercontent.com/kirimba1024/structura-render/main/docs/screenshots/iso-blocks.png) | ![The same house with stairs, leaves, glass and water](https://raw.githubusercontent.com/kirimba1024/structura-render/main/docs/screenshots/iso-textures.png) |
+
+Previews run on the CPU. If Render can't find a Java 1.21.1 client, it warns and uses coloured blocks.
+For the gallery look, set `STRUCTURA_MINECRAFT_ASSETS` to your client `.jar` or `assets/minecraft` folder.
+Game assets stay on your machine.
+
+## Turn the lighthouse
+
+| `rotation=1` | `rotation=2` | `rotation=3` |
+|:---:|:---:|:---:|
+| ![The sailboat on the left](https://raw.githubusercontent.com/kirimba1024/structura-render/main/docs/screenshots/coast-1.png) | ![The rocky back of the island](https://raw.githubusercontent.com/kirimba1024/structura-render/main/docs/screenshots/coast-2.png) | ![The pier in front](https://raw.githubusercontent.com/kirimba1024/structura-render/main/docs/screenshots/coast-3.png) |
+
+```python
+from structura_render import render
+
+for turn in range(4):
+    render("demo/lighthouse.nbt", f"demo/view-{turn}.png", rotation=turn, transparent=True)
+```
 
 ## Outputs
 
-| Result | Install | Command |
+| Result | Python | Install |
 |---|---|---|
-| Six-view technical PNG | base | `structura-render projections in.nbt out.png` |
-| SVG plan / cross-section | base | `structura-render svg in.nbt out.svg --view top` |
-| WebP image | base for projections; `[hero]` for perspective | `structura-render projections in.nbt out.webp` |
-| Perspective / orthographic PNG | `[hero]` | `structura-render png in.nbt out.png` |
-| USDZ / Apple Quick Look | `[usdz]` | `structura-render usdz in.nbt out.usdz` |
-| USD / USDA / USDC scene | `[usdz]` | `structura-render usd in.nbt out.usdc` |
-| GLB / glTF | `[gltf]` | `structura-render gltf in.nbt out.glb` |
-| Wavefront OBJ | `[obj]` | `structura-render obj in.nbt out.obj` |
-| Binary STL | `[stl]` | `structura-render stl in.nbt out.stl` |
-| MagicaVoxel VOX | base | `structura-render vox in.nbt out.vox` |
+| PNG or WebP | `render(src, "view.png")` | Base |
+| A floor plan | `render_svg(src, "floor.svg", depth=(1, 4))` | Base |
+| One view or a sheet | `render_projection(src, "top.png")` or `render_projections(src, "views.png")` | Base |
+| MagicaVoxel | `export_structure(src, "build.vox")` | Base |
+| A perspective view | `render_hero(src, "view.png")` | `[hero]` |
+| GLB or glTF | `export_structure(src, "build.glb")` | `[gltf]` |
+| USDZ or USD | `export_structure(src, "build.usdz")` | `[usdz]` |
+| OBJ or STL | `export_structure(src, "build.obj")` or `"build.stl"` | `[obj]` or `[stl]` |
 
-The glTF/USD output extension selects the encoding. WebP uses Pillow's default
-encoding in the CLI; lossless saving is shown below. SVG and VOX need no game
-assets. Only `[hero]` needs PyVista/VTK. Extras can be combined, for example
-`pip install "structura-render[hero,gltf,usdz]"`.
+Import each function from `structura_render`. To make a textured GLB with your Java assets, install the glTF extra.
 
-## Inputs
-
-| Input | Requirement |
-|---|---|
-| Java Structure `.nbt` / text `.snbt` | base |
-| Litematic `.litematic`, v5–v7 | base; `--region Main` selects one region |
-| Sponge `.schem`, v1–v3 | base; v1 without a DataVersion needs normalization with core first |
-| Bedrock `.mcstructure` | `[bedrock]`; translation can omit or approximate data |
-| Legacy `.schematic` | `[legacy]` |
-
-These are structure-to-image/model conversions; 3D models and images are not
-accepted as input. Native Java loading retains the source game version.
-
-## Python
-
-```python
-from structura_render import export_structure, render_hero, render_projection, render_svg
-
-image = render_projection("house.nbt", view="top", depth=(1, 4))
-image.save("floor.webp", lossless=True, method=6)
-render_svg("house.nbt", "floor.svg", view="top", depth=(1, 4))
-render_hero("house.nbt", "house.png", orthographic=True)
-export_structure("house.nbt", "house.glb")
+```bash
+python -m pip install "structura-render[gltf]"
+structura-render glb demo/mill.nbt demo/mill.glb
 ```
 
-The same functions accept an in-memory `structura_core.Structure`. PNG, SVG
-and 3D entry points can write outputs atomically; `render_projection` returns
-a Pillow image. WebP requires a Pillow build with WebP support.
+Open `.nbt`, `.snbt`, `.litematic`, `.schem` or `.schematic` files. Old schematics with entities need `[legacy]`.
+Bedrock `.mcstructure` needs `[bedrock]`. Run `structura-render doctor` to check your setup.
 
-Reported render approximations produce `RenderWarning`; use `--strict` or
-`strict=True` on hero/3D exports to reject them before writing. VOX uses coloured
-cubes; STL has no textures and may need repair for printing. Entities are static
-approximations. Keep generated resource directories with glTF, OBJ and plain USD.
-
-## Documentation
-
-- [Release verification](docs/release-0.8.1.md): core compatibility, installed packages and integration checks.
-- [Architecture](docs/architecture.md): geometry pipeline, model catalogs and module boundaries.
-- [Rendering guide](https://github.com/kirimba1024/structura-render/blob/main/docs/guide.md): Python API, layers, overlays, resource caches and output limits.
-- [Format recipes](https://github.com/kirimba1024/structura-render/blob/main/docs/formats.md): SVG, USD, VOX, WebP and Bedrock input.
-- [Diagnostics and showcase](https://github.com/kirimba1024/structura-render/blob/main/docs/guide.md#installation-diagnostics): `structura-render doctor`, `doctor --render-test`, `examples --showcase`.
-- [Rendering coverage](https://github.com/kirimba1024/structura-render/blob/main/docs/block-render-audit-26.2.md): supported blocks/entities and fidelity limits.
-
-Every command supports `--help`. `python -m structura_render` is equivalent to
-`structura-render`; existing dedicated render/export commands remain supported.
+[Python and CLI guide](https://github.com/kirimba1024/structura-render/blob/main/docs/guide.md) · [Formats and limits](https://github.com/kirimba1024/structura-render/blob/main/docs/formats.md) · [Block coverage](https://github.com/kirimba1024/structura-render/blob/main/docs/block-render-audit-26.2.md) · [Changelog](https://github.com/kirimba1024/structura-render/blob/main/CHANGELOG.md)

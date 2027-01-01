@@ -11,7 +11,7 @@ def copy_examples(directory, *, showcase=False):
     directory = Path(directory).expanduser().resolve()
     names = ['demo.nbt', 'README.md']
     if showcase:
-        names += ['blocks.nbt', 'entities.nbt', 'coverage.json']
+        names += ['cat.nbt', 'lighthouse.nbt', 'mill.nbt', 'blocks.nbt', 'entities.nbt', 'coverage.json']
     bundled = files(__package__).joinpath('data').joinpath('examples')
     contents = {directory / name: bundled.joinpath(name).read_bytes() for name in names}
     for path, data in contents.items():
@@ -26,7 +26,7 @@ def copy_examples(directory, *, showcase=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', nargs='?', default='structura-examples')
-    parser.add_argument('--showcase', action='store_true', help='include the block and entity catalogs')
+    parser.add_argument('--showcase', action='store_true', help='include the cat, lighthouse, windmill and both catalogs')
     args = parser.parse_args(argv)
     try:
         for path in copy_examples(args.directory, showcase=args.showcase):

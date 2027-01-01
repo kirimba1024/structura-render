@@ -8,11 +8,11 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 
 import numpy as np
 from structura_core import Structure
-from structura_core.limits import DEFAULT_MAX_BLOCKS
+from structura_core.limits import DEFAULT_MAX_BLOCKS, DEFAULT_MAX_NBT_BYTES
 
 from .block_colours import block_color
 from .export_io import atomic_write
-from .legacy_input import load_structure
+from .legacy_input import add_input_options, input_options, load_structure
 from .overlays import ProjectionOverlays, load_overlays, projected_overlays
 from .projection_grid import (
     DEFAULT_MAX_PIXELS, VIEWS, boundary_segments, check_pixels, projection_cells,
@@ -82,10 +82,14 @@ def render_svg(source: Union[str, PathLike[str], Structure],
                scale: int = 16, color_mode: Literal["family", "block"] = "family",
                transparent: bool = False, overlays: Optional[ProjectionOverlays] = None,
                depth: Optional[Tuple[int, int]] = None, max_pixels: int = DEFAULT_MAX_PIXELS,
-               max_elements: int = 100_000, title: Optional[str] = None) -> str:
+               max_elements: int = 100_000, title: Optional[str] = None,
+               region: Optional[str] = None, palette_index: Optional[int] = None,
+               source_data_version: Optional[int] = None, max_blocks: int = DEFAULT_MAX_BLOCKS,
+               max_nbt_bytes: int = DEFAULT_MAX_NBT_BYTES, strict: bool = False) -> str:
     """Return a standalone SVG plan; optionally save it atomically."""
     _validate_options(output, title, color_mode, max_elements)
-    src = load_structure(source)
+    src = load_structure(source, region=region, palette_index=palette_index, source_data_version=source_data_version,
+                         max_blocks=max_blocks, max_nbt_bytes=max_nbt_bytes, strict=strict)
     width, height = projection_size(src.size, view, 1)
     size = projection_size(src.size, view, scale)
     caption_height = 2 if title is not None else 0
@@ -115,7 +119,8 @@ def main(argv=None):
     parser.add_argument("src")
     parser.add_argument("output")
     parser.add_argument("--view", choices=VIEWS, default="top")
-    parser.add_argument("--region")
+    add_input_options(parser)
+    parser.add_argument("--strict", action="store_true", help="reject reported input translation losses")
     parser.add_argument("--scale", type=int, default=16)
     parser.add_argument("--depth", type=int, nargs=2, metavar=("START", "STOP"))
     parser.add_argument("--color-mode", choices=("family", "block"), default="family")
@@ -123,17 +128,16 @@ def main(argv=None):
     parser.add_argument("--title")
     parser.add_argument("--overlays", type=Path)
     parser.add_argument("--ground-y", type=int)
-    parser.add_argument("--max-blocks", type=int, default=DEFAULT_MAX_BLOCKS)
     parser.add_argument("--max-pixels", type=int, default=DEFAULT_MAX_PIXELS)
     parser.add_argument("--max-elements", type=int, default=100_000)
     args = parser.parse_args(argv)
     try:
-        src = load_structure(args.src, region=args.region, max_blocks=args.max_blocks)
+        src = load_structure(args.src, **input_options(args), strict=args.strict)
         overlays = (load_overlays(args.overlays, src.size, max_blocks=args.max_blocks, ground_y=args.ground_y)
                     if args.overlays else ProjectionOverlays(ground_y=args.ground_y))
-        render_svg(src, args.output, view=args.view, scale=args.scale, depth=args.depth,
+        render_svg(src, args.output, max_blocks=args.max_blocks, view=args.view, scale=args.scale, depth=args.depth,
                    color_mode=args.color_mode, transparent=args.transparent, overlays=overlays,
                    max_pixels=args.max_pixels, max_elements=args.max_elements, title=args.title)
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, ImportError, RuntimeError) as error:
         parser.error(str(error))
     print(Path(args.output).resolve())

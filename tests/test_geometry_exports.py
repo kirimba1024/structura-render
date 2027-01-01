@@ -173,6 +173,7 @@ def test_python_export_matches_cli_and_preserves_source(tmp_path, assets, format
                             capture_output=True, text=True, check=True,
                             env={**os.environ, 'STRUCTURA_MINECRAFT_ASSETS': str(assets.context.root)})
     assert str(cli_output) in result.stdout
+    assert "Traceback" not in result.stderr
     assert api_output == (tmp_path / f'api.{format_name}').resolve()
     assert source._root.to_snbt() == before
     if format_name in {'usd', 'usda', 'usdc', 'usdz'}:
@@ -459,10 +460,23 @@ runpy.run_module('structura_render', run_name='__main__')
     assert result.returncode == 0, result.stderr
     assert output.stat().st_size > 100
     if output_format == "usdz":
-        from pxr import Usd
+        from collections import Counter
+        from pxr import Usd, UsdGeom, UsdShade
 
         stage = Usd.Stage.Open(str(output))
-        assert sum(prim.GetTypeName() == "Mesh" for prim in stage.Traverse()) == 3
+        faces = Counter()
+        for prim in stage.Traverse():
+            if not prim.IsA(UsdGeom.Mesh):
+                continue
+            material, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+            shader, _, _ = material.ComputeSurfaceSource()
+            mode = "opaque" if shader.GetInput("opacity").Get() == 1 else (
+                "mask" if shader.GetInput("opacityThreshold").Get() else "blend"
+            )
+            counts = UsdGeom.Mesh(prim).GetFaceVertexCountsAttr().Get()
+            assert all(count == 4 for count in counts)
+            faces[mode] += len(counts)
+        assert faces == {"opaque": 6, "mask": 6, "blend": 6}
     else:
         scene = trimesh.load(output, force="scene")
         assert sum(len(part.faces) for part in scene.geometry.values()) == 36
@@ -510,3 +524,92 @@ def test_usd_exports_open_with_portable_resources(tmp_path, assets, extension):
         assert output.read_bytes().startswith(b"#usda")
     else:
         assert output.read_bytes().startswith(b"PXR-USDC")
+
+
+@pytest.mark.parametrize("suffix", ["glb", "gltf"])
+def test_gltf_files_retain_per_corner_ambient_light(tmp_path, assets, suffix):
+    import struct
+    from amulet_nbt import from_snbt
+
+    source = Structure.from_root(from_snbt(
+        '{DataVersion:3955,size:[2,2,2],palette:[{Name:"minecraft:stone"}],'
+        'blocks:[{state:0,pos:[0,0,0]},{state:0,pos:[1,1,0]},{state:0,pos:[0,1,1]}]}'
+    ))
+    output = export_structure(source, tmp_path / f"corner.{suffix}", texture_bank=assets, strict=True)
+    if suffix == "glb":
+        raw = output.read_bytes()
+        assert raw[:4] == b"glTF" and struct.unpack_from("<I", raw, 8)[0] == len(raw)
+        end = 20 + struct.unpack_from("<I", raw, 12)[0]
+        doc = json.loads(raw[20:end])
+        buffers = [raw[end + 8:]]
+    else:
+        doc = json.loads(output.read_bytes())
+        buffers = [(tmp_path / buffer["uri"]).read_bytes() for buffer in doc["buffers"]]
+    attributes = doc["meshes"][0]["primitives"][0]["attributes"]
+    assert {"NORMAL", "POSITION", "TEXCOORD_0", "COLOR_0"} <= attributes.keys()
+    data = doc["accessors"][attributes["COLOR_0"]]
+    assert data["normalized"] and data["componentType"] == 5121 and data["type"] == "VEC4"
+    view = doc["bufferViews"][data["bufferView"]]
+    offset = view.get("byteOffset", 0) + data.get("byteOffset", 0)
+    colors = np.frombuffer(buffers[view["buffer"]], np.uint8, data["count"] * 4, offset).reshape(-1, 4)
+    assert (colors[:, 3] == 255).all()
+    assert np.any(np.ptp(colors[:, 0].reshape(-1, 4), axis=1) > 0)
+    assert colors[:, 0].max() == 255 and colors[:, 0].min() <= 140
+
+
+@pytest.mark.parametrize("suffix", ["usda", "usdz"])
+def test_usd_corner_light_loss_is_explicit_and_strict_is_atomic(tmp_path, assets, suffix):
+    from amulet_nbt import from_snbt
+    from pxr import Usd
+
+    source = Structure.from_root(from_snbt(
+        '{DataVersion:3955,size:[2,2,2],palette:[{Name:"minecraft:stone"}],'
+        'blocks:[{state:0,pos:[0,0,0]},{state:0,pos:[1,1,0]},{state:0,pos:[0,1,1]}]}'
+    ))
+    output = tmp_path / f"corner.{suffix}"
+    output.write_bytes(b"previous")
+    with pytest.raises(ValueError, match="corner shading.*GLB"):
+        export_structure(source, output, texture_bank=assets, strict=True)
+    assert output.read_bytes() == b"previous"
+    with pytest.warns(RenderWarning, match="corner shading"):
+        export_structure(source, output, texture_bank=assets)
+    stage = Usd.Stage.Open(str(output))
+    scales = [prim.GetAttribute("inputs:scale").Get() for prim in stage.Traverse() if prim.HasAttribute("inputs:scale")]
+    assert scales and any(scale[0] < 1 for scale in scales) and all(scale[3] == 1 for scale in scales)
+
+
+@pytest.mark.parametrize("suffix", ["nbt", "snbt", "litematic", "schem", "schematic", "mcstructure"])
+def test_each_input_reaches_every_model_writer(tmp_path, assets, suffix):
+    import warnings
+    from amulet_nbt import from_snbt
+    from pxr import Usd, UsdGeom
+    from structura_core import ConversionWarning, convert_structure
+    from structura_core.nbt_io import write_root
+
+    if suffix in ("schematic", "mcstructure"):
+        pytest.importorskip("amulet")
+    source = Structure.from_root(from_snbt(
+        '{DataVersion:3955,size:[1,1,1],palette:[{Name:"minecraft:stone"}],blocks:[{state:0,pos:[0,0,0]}]}'
+    ))
+    path = tmp_path / f"source.{suffix}"
+    if suffix == "schematic":
+        write_root(from_snbt('{Materials:"Alpha",Width:1s,Height:1s,Length:1s,Blocks:[B;1b],Data:[B;0b],'
+                             'TileEntities:[],Entities:[]}'), path, name="Schematic")
+    else:
+        convert_structure(source, path)
+    before = path.read_bytes()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConversionWarning)
+        for extension in ("glb", "gltf", "stl", "obj", "usd", "usdc", "usda", "usdz", "vox"):
+            output = export_structure(path, tmp_path / f"stone.{extension}", texture_bank=assets)
+            if extension == "vox":
+                assert output.read_bytes().startswith(b"VOX ")
+            elif extension.startswith("usd"):
+                stage = Usd.Stage.Open(str(output))
+                assert sum(len(UsdGeom.Mesh(p).GetFaceVertexCountsAttr().Get())
+                           for p in stage.Traverse() if p.IsA(UsdGeom.Mesh)) == 6
+            else:
+                scene = trimesh.load(output, force="scene")
+                assert sum(len(part.faces) for part in scene.geometry.values()) == 12
+                np.testing.assert_allclose(scene.extents, [1, 1, 1])
+    assert path.read_bytes() == before

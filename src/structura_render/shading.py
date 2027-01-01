@@ -113,15 +113,18 @@ def polygon_shading(points, indices, *, occluder=None):
     return result
 
 
-def shade_colors(packet, settings=Shading()):
-    colors = np.full((len(packet.points), 4), packet.color, np.uint8) if packet.colors is None else packet.colors.copy()
-    shading = packet.shading
-    if shading is None:
-        return colors
-    brightness = np.ones(len(colors), np.float32)
+def vertex_brightness(shading, settings=Shading()):
+    brightness = np.ones(len(shading), np.float32)
     if settings.ao:
         brightness *= shading[:, 0] / 255
     if settings.directional:
         brightness *= shading[:, 1] / 255
-    colors[:, :3] = np.rint(colors[:, :3] * brightness[:, None]).astype(np.uint8)
+    return brightness
+
+
+def shade_colors(packet, settings=Shading()):
+    colors = np.full((len(packet.points), 4), packet.color, np.uint8) if packet.colors is None else packet.colors.copy()
+    if packet.shading is not None:
+        brightness = vertex_brightness(packet.shading, settings)
+        colors[:, :3] = np.rint(colors[:, :3] * brightness[:, None]).astype(np.uint8)
     return colors

@@ -15,7 +15,8 @@ from .geometry import (
     box_corners,
     connects_mask,
     exposed_mask,
-    mask_surface,
+    exposed_cells,
+    state_cells,
 )
 
 FLOWER_NAMES = {
@@ -186,33 +187,41 @@ def is_post_family(name):
 
 
 def flat_block_groups(state, index_names, textured_indices, occluder, *, color_mode="family", emit_bounds=None, emit_mask=None):
-    combined_occluder = occluder.copy()
-    color_masks = {}
+    by_color = {}
     for index, name in index_names.items():
-        if index in textured_indices:
-            continue
-        color = flat_rgba(name, color_mode)
-        mask = state == index
-        if color[3] == 255:
-            combined_occluder |= mask
-        else:
-            combined_occluder &= ~mask
-        if color in color_masks:
-            color_masks[color] |= mask
-        else:
-            color_masks[color] = mask
+        if index not in textured_indices:
+            by_color.setdefault(flat_rgba(name, color_mode), []).append(index)
+    if not by_color:
+        return []
+    flat, values = state_cells(state)
+    occlusion = occluder.copy()
+    occupied = {}
+    for color, indices in by_color.items():
+        for index in indices:
+            start, stop = np.searchsorted(values, (index, index + 1))
+            occupied[index] = flat[start:stop]
+            occlusion.ravel()[occupied[index]] = color[3] == 255
 
     groups = []
-    emitted = True
-    if emit_bounds is not None:
-        emitted = np.zeros(state.shape, dtype=bool)
-        emitted[tuple(slice(lo, hi) for lo, hi in zip(*emit_bounds))] = True
-    if emit_mask is not None:
-        emitted = emitted & emit_mask
-    for color, mask in color_masks.items():
-        points, faces = mask_surface(mask & emitted, combined_occluder | mask)
-        if points:
-            groups.append(FlatMesh(color, np.asarray(points, dtype=np.float32), np.asarray(faces, dtype=np.int64)))
+    for color, indices in by_color.items():
+        positions = occupied[indices[0]] if len(indices) == 1 else np.sort(np.concatenate([occupied[i] for i in indices]))
+        if emit_mask is not None:
+            positions = positions[emit_mask.ravel()[positions]]
+        cells = np.column_stack(np.unravel_index(positions, state.shape))
+        if emit_bounds is not None:
+            lower, upper = emit_bounds
+            keep = np.all((cells >= lower) & (cells < upper), axis=1)
+            cells, positions = cells[keep], positions[keep]
+        if not len(cells):
+            continue
+        parts = []
+        for direction, corners in CUBE_FACES.items():
+            visible = exposed_cells(positions, cells, direction, occlusion, state, indices if color[3] < 255 else ())
+            if len(visible):
+                parts.append(visible[:, None, :].astype(np.float32) + CUBE_CORNERS[corners])
+        if parts:
+            points = np.concatenate(parts).reshape(-1, 3)
+            groups.append(FlatMesh(color, points, np.arange(len(points)).reshape(-1, 4)))
     return groups
 
 

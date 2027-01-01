@@ -2,6 +2,7 @@ name: Verify packages
 
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -42,11 +43,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python: "3.9"
           - os: ubuntu-latest
             python: "3.11"
-          - os: macos-latest
+          - os: macos-26-intel
             python: "3.11"
           - os: windows-latest
             python: "3.11"
@@ -128,7 +129,7 @@ jobs:
         run: |
           python -m pip install pytest
           python -c "import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ('scipy', 'structura_geo'))"
-          python -m pytest -q tests/test_doctor.py tests/test_projections.py tests/test_additional_exports.py tests/test_examples.py
+          python -m pytest -q tests/test_doctor.py tests/test_projections.py tests/test_additional_exports.py tests/test_examples.py tests/test_isometric.py tests/test_legacy_input.py
 
   interoperability:
     needs: build
@@ -171,7 +172,9 @@ jobs:
           structura-render projections "$RUNNER_TEMP/structura-demo/demo.nbt" "$RUNNER_TEMP/structura-demo/floor.png" --views top --depth 1 4
           structura-render svg "$RUNNER_TEMP/structura-demo/demo.nbt" "$RUNNER_TEMP/structura-demo/floor.svg" --depth 1 4 --title 'Ground floor'
           structura-render vox "$RUNNER_TEMP/structura-demo/demo.nbt" "$RUNNER_TEMP/structura-demo/demo.vox"
-          structura-convert "$RUNNER_TEMP/structura-demo/demo.nbt" "$RUNNER_TEMP/structura-demo/demo.snbt" --strict
+          structura-render iso "$RUNNER_TEMP/structura-demo/demo.nbt" "$RUNNER_TEMP/structura-demo/iso.png" --no-textures
+          structura-convert "$RUNNER_TEMP/structura-demo/demo.nbt" "$RUNNER_TEMP/structura-demo/demo.snbt"
+          structura-convert "$RUNNER_TEMP/structura-demo/demo.snbt" "$RUNNER_TEMP/structura-demo/back.nbt" --strict
           structura-convert "$RUNNER_TEMP/structura-demo/demo.nbt" "$RUNNER_TEMP/structura-demo/demo.litematic" --strict
           structura-render gltf "$RUNNER_TEMP/structura-demo/demo.nbt" "$RUNNER_TEMP/structura-demo/demo.glb" --allow-flat-fallback
           node checks/validate_gltf.cjs "$RUNNER_TEMP/structura-demo/demo.glb"

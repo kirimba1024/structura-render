@@ -104,3 +104,35 @@ def test_nbt_variants_keep_their_own_surfaces_and_textures(tmp_path):
         selected = wall & (centers[:, 0] > x) & (centers[:, 0] < x + 1)
         assert selected.sum() == 4
         np.testing.assert_array_equal(pixels[selected], [color] * 4)
+
+
+@pytest.mark.parametrize("mode", ["family", "block"])
+def test_flat_mesh_matches_dense_mask_reference_with_mixed_occlusion_and_clipping(mode):
+    from structura_render.block_geometry import flat_rgba
+    from structura_render.geometry import mask_surface
+
+    names = dict(enumerate(("minecraft:stone", "minecraft:andesite", "minecraft:glass",
+                            "minecraft:oak_slab", "minecraft:blue_stained_glass", "minecraft:dirt")))
+    rng = np.random.default_rng(703)
+    states = rng.integers(-1, len(names), (8, 5, 7), dtype=np.int32)
+    original = rng.random(states.shape) < .3
+    emit = rng.random(states.shape) < .7
+    bounds = ((1, 0, 2), (6, 4, 6))
+    actual = flat_block_groups(states, names, {5}, original, color_mode=mode, emit_bounds=bounds, emit_mask=emit)
+    combined = original.copy()
+    masks = {}
+    for index, name in names.items():
+        if index == 5:
+            continue
+        color = flat_rgba(name, mode)
+        mask = states == index
+        combined[mask] = color[3] == 255
+        masks.setdefault(color, np.zeros_like(mask))[:] |= mask
+    clipped = np.zeros_like(emit)
+    clipped[1:6, :4, 2:6] = True
+    assert [group.color for group in actual] == list(masks)
+    for group in actual:
+        mask = masks[group.color]
+        points, faces = mask_surface(mask & clipped & emit, combined | mask)
+        np.testing.assert_array_equal(group.points, points)
+        np.testing.assert_array_equal(group.quads, faces)

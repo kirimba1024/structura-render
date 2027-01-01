@@ -3,6 +3,23 @@ import pytest
 from structura_render.textures import TextureBank, _tint, texture_bank_or_exit
 
 
+def test_cherry_leaves_keep_their_petals_and_oak_gets_a_tint(monkeypatch):
+    from PIL import Image
+    from structura_render.block_colours import block_color
+    from structura_render.textures import FOLIAGE_TINT, tint_for
+
+    bank = TextureBank()
+    petal = (239, 167, 205, 173)
+    monkeypatch.setattr(bank, "_read", lambda stem: Image.new("RGBA", (1, 1), petal))
+    for name in ("minecraft:cherry_leaves", "minecraft:flowering_azalea_leaves", "minecraft:azalea_leaves"):
+        assert tint_for(name) is None
+        assert bank.resolve(name)["all"].getpixel((0, 0)) == petal
+    assert tint_for("minecraft:oak_leaves") == FOLIAGE_TINT
+    assert bank.resolve("minecraft:oak_leaves")["all"].getpixel((0, 0)) != petal
+    assert block_color("minecraft:cherry_leaves", "family") == petal[:3]
+    assert block_color("minecraft:orange_concrete_powder", "family") == block_color("minecraft:orange_wool", "family")
+
+
 def test_missing_texture_tint_and_composite_resolve_to_fallback(monkeypatch):
     bank = TextureBank()
     monkeypatch.setattr(bank, "_read", lambda stem: None)

@@ -3,7 +3,8 @@ from PIL import Image
 
 from .atlas import upscale_atlas
 from .camera import framing_distance
-from .geometry import material_groups
+from .geometry import material_buffers
+from .shading import vertex_brightness
 
 CAMERA_AZIMUTH = 35.0
 CAMERA_ELEVATION = 35.0
@@ -66,7 +67,7 @@ def add_flat_mesh(stage, root, name, points, faces, material, center):
         return _quad_mesh(stage, root, name, points, faces, material, center)
 
 
-def build_material(stage, root, texture_path, name="AtlasMaterial", *, alpha_mode="MASK"):
+def build_material(stage, root, texture_path, name="AtlasMaterial", *, alpha_mode="MASK", brightness=1.0):
     from pxr import Gf, Sdf, UsdShade
 
     if alpha_mode not in {"OPAQUE", "MASK", "BLEND"}:
@@ -96,6 +97,7 @@ def build_material(stage, root, texture_path, name="AtlasMaterial", *, alpha_mod
     texture.CreateInput("minFilter", Sdf.ValueTypeNames.Token).Set("nearest")
     texture.CreateInput("magFilter", Sdf.ValueTypeNames.Token).Set("nearest")
     texture.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("sRGB")
+    texture.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f(brightness, brightness, brightness, 1.0))
     texture.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
     texture.CreateOutput("a", Sdf.ValueTypeNames.Float)
 
@@ -142,6 +144,20 @@ def add_mesh(stage, root, name, points, faces, uv, material, center):
     return mesh
 
 
+def _shaded_groups(mesh):
+    for mode, points, quads, uv, shading in material_buffers(mesh):
+        if shading is None:
+            yield mode, points, quads, uv, 1.0
+            continue
+        light = vertex_brightness(shading)[quads]
+        uniform = (light == light[:, :1]).all(axis=1)
+        values = np.where(uniform, light[:, 0], shading[quads[:, 0], 1].astype(np.float32) / 255)
+        for brightness in np.unique(values):
+            selected = quads[values == brightness]
+            used, indices = np.unique(selected.ravel(), return_inverse=True)
+            yield mode, points[used], indices.reshape(-1, 4), uv[used], float(brightness)
+
+
 def build_stage(path, geometry, size):
     from pxr import Sdf, Usd, UsdGeom
 
@@ -156,9 +172,10 @@ def build_stage(path, geometry, size):
     for index, mesh in enumerate(geometry.meshes):
         texture_path = path.parent / f"atlas{index}.png"
         upscale_atlas(Image.fromarray(mesh.image)).save(texture_path)
-        for mode, points, quads, uv in material_groups(mesh):
-            name = f"Blocks{index}_{mode}"
-            material = build_material(stage, root, texture_path.name, name=f"{name}Material", alpha_mode=mode)
+        for group, (mode, points, quads, uv, brightness) in enumerate(_shaded_groups(mesh)):
+            name = f"Blocks{index}_{mode}_{group}"
+            material = build_material(stage, root, texture_path.name, name=f"{name}Material",
+                                      alpha_mode=mode, brightness=brightness)
             faces = np.column_stack((np.full(len(quads), 4), quads)).ravel()
             add_mesh(stage, root, name, points, faces, uv, material, center)
     for index, (color, points, quads) in enumerate(geometry.flat_groups):

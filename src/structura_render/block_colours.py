@@ -89,13 +89,34 @@ def family(name):
 
 
 def block_color(name, mode):
-    group = family(name)
-    if mode == "family" and group:
-        return COLORS[group]
+    if mode == "family":
+        stem = _stem(name)
+        if stem in MATERIAL_COLORS:
+            return MATERIAL_COLORS[stem]
+        dye, _, kind = stem.removesuffix("_powder").rpartition("_")
+        if dye in DYES and kind in ("concrete", "wool", "carpet"):
+            return DYES[dye]
+        if stem.startswith(WOOD_PREFIXES) and stem.endswith(("_stairs", "_slab", "_sign", "_button", "_pressure_plate")):
+            return COLORS["wood"]
+        group = family(name)
+        if group:
+            return COLORS[group]
     digest = hashlib.blake2b(name.encode(), digest_size=2).digest()
     hue = int.from_bytes(digest, "big") / 65535
     return tuple(round(value * 255) for value in colorsys.hsv_to_rgb(hue, 0.48, 0.78))
 
+
+WOOD_PREFIXES = tuple(wood + "_" for wood in (
+    "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry",
+    "pale_oak", "bamboo", "crimson", "warped",
+))
+
+MATERIAL_COLORS = {
+    "cherry_leaves": (239, 167, 205), "snow_block": (236, 242, 243), "snow": (251, 253, 253),
+    "ice": (154, 192, 247), "moss_block": (93, 119, 48), "polished_blackstone_bricks": (53, 47, 56),
+    "water": (62, 115, 212), "lava": (235, 85, 17), "chest": (184, 125, 49),
+    "poppy": (182, 47, 40), "dandelion": (250, 205, 46), "gravel": (139, 132, 128),
+}
 
 DYES = {
     "white": (249, 255, 254), "orange": (249, 128, 29),

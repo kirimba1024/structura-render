@@ -3,6 +3,34 @@
 [Output table](https://github.com/kirimba1024/structura-render#outputs)
 · [Rendering guide](guide.md)
 
+## Isometric PNG
+
+Run the commands in a fresh directory. The house works with plain colours.
+The other four commands use the Java 1.21.1 client for the README textures.
+
+```bash
+structura-render examples demo --showcase
+structura-render iso demo/demo.nbt demo/blocks.png --window 536 --transparent --no-textures
+structura-render iso demo/demo.nbt demo/textures.png --window 536 --transparent --strict
+structura-render iso demo/cat.nbt demo/cat.png --window 536 --transparent
+structura-render iso demo/mill.nbt demo/mill.png --window 536 --transparent
+structura-render iso demo/lighthouse.nbt demo/lighthouse.png --window 536 --transparent
+```
+
+Set `--rotation 1`, `2` or `3` for a different angle. In Python, `render` and
+`render_isometric` are the same function.
+
+## Choose an input
+
+| File | CLI | Python |
+|---|---|---|
+| Java NBT or SNBT, second palette | `--palette 1` | `palette_index=1` |
+| Litematica v5–7, one region | `--region Main` | `region="Main"` |
+| Sponge v1 with a known Java version | `--source-data-version 1631` | `source_data_version=1631` |
+
+Use the actual source version for Sponge v1. To see available palettes and regions,
+run `structura-convert input.nbt --info` or use `structura_core.inspect_structure`.
+
 ## SVG plans and sections
 
 ```bash
@@ -47,7 +75,8 @@ Base-package export writes one coloured voxel per visible block using
 projection family colours. It embeds no textures, Minecraft states or NBT.
 Non-cube/unknown shapes become cubes, transparency becomes opaque and ordinary
 entities are omitted. `RenderWarning` reports approximations; `--strict`
-rejects them. At most 255 colours fit; palette reduction is reported.
+rejects them. At most 255 colours fit. Reduction weights colours by occupied
+cell counts and reports a warning.
 
 Sparse models are split into chunks of at most 256 cells per axis, positioned
 by scene-graph transforms. No full bounding volume is allocated. Minecraft
@@ -69,9 +98,10 @@ Lossless WebP is not always smaller than PNG; compare for your content.
 
 ## SNBT, Sponge v1 and Bedrock input
 
-SNBT is accepted like Structure NBT. Normalize Sponge v1 without a DataVersion
-with core's `--source-data-version` first; this declares the source game
-version, not an upgrade. The historical `[legacy]` fallback remains available.
+Use `--palette 1` to pick the second palette in a Java NBT or SNBT file.
+For Sponge v1 without a DataVersion, supply the source game version directly.
+For example, `structura-render iso old.schem old.png --source-data-version 1343`
+uses 1343 as the source DataVersion. Missing versions produce an error.
 
 Bedrock input requires `[bedrock]` and defaults to a Java 1.21.0 target. To
 select another supported target, use `structura_core.load_structure` with

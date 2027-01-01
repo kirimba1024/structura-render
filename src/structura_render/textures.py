@@ -29,8 +29,8 @@ STRIP_SUFFIXES = (
 
 
 def _tint(image, color):
-    if image is None:
-        return None
+    if image is None or color is None:
+        return image
     array = np.asarray(image).astype(np.float32)
     factor = np.array([*color, 255], dtype=np.float32) / 255.0
     return Image.fromarray(np.clip(array * factor, 0, 255).astype(np.uint8))
@@ -82,7 +82,7 @@ def tint_for(name: str, props: Optional[Mapping[str, str]] = None) -> Optional[T
         return SPRUCE_LEAVES_TINT
     if base == "birch_leaves":
         return BIRCH_LEAVES_TINT
-    if base.endswith("_leaves") and "azalea" not in base:
+    if base.endswith("_leaves") and "azalea" not in base and base != "cherry_leaves":
         return FOLIAGE_TINT
     if base in (
         "short_grass", "fern", "grass", "tall_grass", "large_fern", "sugar_cane",
@@ -255,9 +255,9 @@ class TextureBank:
                 "bottom": self._read("dirt"),
             }
             return faces if all(faces.values()) else None
-        if base.endswith("_leaves") and "azalea" not in base:
-            image = self._read(base)
-            return {"all": _tint(image, tint_for(block_name))} if image else None
+        if base.endswith("_leaves"):
+            image = _tint(self._read(base), tint_for(block_name))
+            return {"all": image} if image else None
         if base in ("short_grass", "fern", "grass", "sugar_cane"):
             image = self._read(base)
             return {"all": _tint(image, GRASS_TINT)} if image else None

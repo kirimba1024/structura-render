@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Optional, Union
 
 from structura_core import Structure
-from structura_core.limits import DEFAULT_MAX_BLOCKS
+from structura_core.limits import DEFAULT_MAX_BLOCKS, DEFAULT_MAX_NBT_BYTES
 
 from .diagnostics import RenderWarning
 from .geometry import DEFAULT_MAX_ATLAS_SIZE, DEFAULT_MAX_VOXELS
+from .legacy_input import add_input_options, input_options, load_structure
 from .textures import TextureBank
 
 FORMATS = {".glb": "gltf", ".gltf": "gltf", ".obj": "obj", ".stl": "stl", ".usdz": "usdz",
@@ -20,6 +21,8 @@ FORMATS = {".glb": "gltf", ".gltf": "gltf", ".obj": "obj", ".stl": "stl", ".usdz
 
 def export_structure(source: Union[str, PathLike[str], Structure], output: Union[str, PathLike[str]], *,
                      texture_bank: Optional[TextureBank] = None, region: Optional[str] = None,
+                     palette_index: Optional[int] = None, source_data_version: Optional[int] = None,
+                     max_nbt_bytes: int = DEFAULT_MAX_NBT_BYTES,
                      allow_flat_fallback: bool = False, max_blocks: int = DEFAULT_MAX_BLOCKS,
                      max_voxels: int = DEFAULT_MAX_VOXELS, max_atlas_size: int = DEFAULT_MAX_ATLAS_SIZE,
                      strict: bool = False) -> Path:
@@ -28,20 +31,19 @@ def export_structure(source: Union[str, PathLike[str], Structure], output: Union
     format_name = FORMATS.get(output.suffix.lower())
     if format_name is None:
         raise ValueError(f"output must end in one of {', '.join(FORMATS)}")
-    from .legacy_input import load_structure
     from .textures import MISSING_ASSETS_MESSAGE
 
     try:
+        src = load_structure(source, region=region, palette_index=palette_index, source_data_version=source_data_version,
+                             max_blocks=max_blocks, max_nbt_bytes=max_nbt_bytes, strict=strict)
         if format_name == "vox":
             from .vox import export_vox
 
-            src = load_structure(source, region=region, max_blocks=max_blocks, strict=strict)
             return export_vox(src, output, max_blocks=max_blocks, strict=strict)
         if format_name == "usdz":
             import_module("pxr.Usd")
         else:
             import trimesh
-        src = load_structure(source, region=region, max_blocks=max_blocks, strict=strict)
         bank = texture_bank if texture_bank is not None else TextureBank()
         if not bank.available() and not allow_flat_fallback:
             raise ValueError(MISSING_ASSETS_MESSAGE)
@@ -77,11 +79,10 @@ def export_structure(source: Union[str, PathLike[str], Structure], output: Union
 
 
 def export_cli(format_name, argv=None):
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("src")
     parser.add_argument("output")
-    parser.add_argument("--region", help="one named Litematic region")
-    parser.add_argument("--max-blocks", type=int, default=DEFAULT_MAX_BLOCKS)
+    add_input_options(parser)
     parser.add_argument("--max-voxels", type=int, default=DEFAULT_MAX_VOXELS)
     parser.add_argument("--max-atlas-size", type=int, default=DEFAULT_MAX_ATLAS_SIZE, help="maximum texture atlas side in pixels")
     parser.add_argument("--allow-flat-fallback", action="store_true", help="use coloured cubes when Minecraft assets are unavailable")
@@ -93,15 +94,15 @@ def export_cli(format_name, argv=None):
         with warnings.catch_warnings(record=True) as notices:
             warnings.simplefilter("always", RenderWarning)
             output = export_structure(
-                args.src, args.output, region=args.region, allow_flat_fallback=args.allow_flat_fallback,
-                max_blocks=args.max_blocks, max_voxels=args.max_voxels, max_atlas_size=args.max_atlas_size, strict=args.strict,
+                args.src, args.output, **input_options(args), allow_flat_fallback=args.allow_flat_fallback,
+                max_voxels=args.max_voxels, max_atlas_size=args.max_atlas_size, strict=args.strict,
             )
         for notice in notices:
             parser._print_message(f"warning: {notice.message}\n")
     except (ValueError, OSError, RuntimeError) as error:
         parser.error(str(error))
     except ModuleNotFoundError as error:
-        if error.name and error.name.split(".")[0] in {"trimesh", "networkx", "pxr"}:
+        if error.name and error.name.split(".")[0] in {"trimesh", "networkx", "pxr", "amulet"}:
             parser.error(str(error))
         raise
     print(output)

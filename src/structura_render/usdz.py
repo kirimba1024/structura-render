@@ -2,6 +2,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from .diagnostics import render_diagnostics, report_issue
 from .geometry import DEFAULT_MAX_ATLAS_SIZE, DEFAULT_MAX_VOXELS
 from .mesh import build_scene_geometry
 from .usd_scene import (
@@ -61,6 +62,13 @@ def export_usdz(src, output, bank, *, max_voxels=DEFAULT_MAX_VOXELS, max_atlas_s
     geometry = build_scene_geometry(src, bank, max_voxels=max_voxels, max_atlas_size=max_atlas_size, strict=strict)
     if not geometry:
         raise ValueError("structure produced no visible geometry")
+    with render_diagnostics(strict=strict):
+        for mesh in geometry.meshes:
+            if mesh.shading is not None:
+                corners = mesh.shading[mesh.quads, 0]
+                if (corners != corners[:, :1]).any():
+                    report_issue("USD omits varying corner shading", "choose GLB to preserve it")
+                    break
     with tempfile.TemporaryDirectory() as directory:
         directory = Path(directory)
         source = directory / "model.usda"

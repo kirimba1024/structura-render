@@ -115,7 +115,7 @@ def diagnose(*, source=None, render_test=False):
         assets = {"path": None, "layout_ok": False, "error": str(error), "minecraft_version": None}
     report = {"schema_version": 1, "python": platform.python_version(), "packages": packages,
               "assets": assets, "cache": _cache(), "outputs": {}, "render_test": {"status": "not_run"}}
-    for output, extra in (("projections", None), ("svg", None), ("vox", None),
+    for output, extra in (("projections", None), ("iso", None), ("svg", None), ("vox", None),
                           ("png", "hero"), ("glb", "gltf"), ("gltf", "gltf"),
                           ("obj", "obj"), ("stl", "stl"), ("usd", "usdz"),
                           ("usda", "usdz"), ("usdc", "usdz"), ("usdz", "usdz")):

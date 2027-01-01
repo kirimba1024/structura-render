@@ -2,27 +2,15 @@
 
 import hashlib
 import json
-import os
 import re
-import tempfile
 from io import BytesIO
 from pathlib import Path
 
 
 def atomic_write(path, data):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if isinstance(data, str):
-        data = data.encode("utf-8")
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(data)
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    from structura_core.nbt_io import atomic_write as write_bytes
+
+    write_bytes(path, data.encode("utf-8") if isinstance(data, str) else data)
 
 
 def write_image(image, output):
@@ -55,7 +43,11 @@ def nearest_samplers(tree):
 
 class _ResourceWriter:
     def __init__(self, output):
-        self.directory = output.parent / (re.sub(r"[^a-zA-Z0-9_.-]", "_", output.name) + ".assets")
+        name = re.sub(r"[^a-zA-Z0-9_.-]", "_", output.name)
+        if name != output.name or len(name) > 180:
+            digest = hashlib.sha256(output.name.encode("utf-8")).hexdigest()[:16]
+            name = f"{name[:160]}-{digest}"
+        self.directory = output.parent / (name + ".assets")
 
     def add(self, name, data, *, directory=None):
         if isinstance(data, str):
@@ -63,7 +55,12 @@ class _ResourceWriter:
         suffix = Path(name).suffix.lower()
         name = hashlib.sha256(data).hexdigest() + suffix
         path = (self.directory if directory is None else directory) / name
-        if not path.is_file() or path.read_bytes() != data:
+        if path.parent.is_symlink() and directory is None:
+            raise ValueError(f"refusing to write through a linked resource directory: {path.parent}")
+        if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_size != len(data)
+                                                   or path.read_bytes() != data)):
+            raise FileExistsError(f"existing resource differs from expected content: {path}")
+        if not path.exists():
             atomic_write(path, data)
         return name
 

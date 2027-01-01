@@ -10,8 +10,7 @@ from structura_core import load_structure
 from structura_render import render_hero, render_projection, render_projections, render_svg
 
 structure = load_structure("house.litematic", region="Main")
-image = render_projection(structure, view="top", scale=8, transparent=True)
-image.save("top.webp", lossless=True, method=6)
+image = render_projection(structure, "top.png", view="top", scale=8, transparent=True)
 render_projections(structure, "views.png", views=("top", "north"))
 render_hero(structure, "house.png", transparent=True, orthographic=True)
 render_svg(structure, "floor.svg", view="top", depth=(1, 4), title="Ground floor")
@@ -86,6 +85,34 @@ visible with a solid colour. The missing-texture notice still fails strict mode.
 Partly resolved JSON block models also retain missing-texture faces with flat
 colours; if none of their textures resolve, the complete-block fallback applies.
 
+## Isometric preview
+
+`render(source)` is the short name for `render_isometric(source)`. Both accept
+the same options, return a Pillow image and write a file only if you give an
+output path. Use `render_svg` for a plan and `export_structure` for a 3D model.
+
+```python
+from structura_render import render_isometric
+
+image = render_isometric("demo/demo.nbt", "house.png", window=536, transparent=True)
+```
+
+The base install uses NumPy and Pillow. `rotation` accepts 0 through 3,
+starting at the southeast corner. The result is square and framed around
+visible geometry. Use `no_textures=True` for coloured cubes. Auto-detection
+falls back with a warning when client resources are absent. An invalid
+explicit asset path is an error.
+
+CPU rendering uses the same models, texture coordinates, ambient occlusion
+and face shading as mesh construction. It tests opaque and cutout depth per
+pixel, then draws transparent triangles back to front by centre depth.
+Intersecting transparent faces can blend in the wrong order. Use small
+regions for fast previews. The full bounding volume still matters.
+
+Every image and model API accepts `region`, `palette_index`, `source_data_version`,
+`max_blocks` and `max_nbt_bytes`. Selectors apply to file inputs. Pass a loaded
+`Structure` to reuse a selection across several outputs.
+
 ## 3D export and portability
 
 `export_structure` accepts a path or `Structure`, returns the absolute main
@@ -95,27 +122,34 @@ file `Path`, and selects the writer by `.glb`, `.gltf`, `.obj`, `.stl`, `.usd`,
 `max_atlas_size`. Missing backends report the matching install command.
 
 GLB, USDZ, STL and VOX are single files. glTF and plain USD use an adjacent
-`<filename>.assets/` directory; OBJ also has an adjacent `.mtl`. Move these
+`.assets/` directory derived from the filename. OBJ also has an adjacent `.mtl`. Move these
 together. Resource names are relative, ASCII-safe and content-derived. The
 main file is published last; old resources remain because other models may
-reference them. Failed exports preserve existing destinations.
+reference them. Non-ASCII, long and space-containing names gain a hash suffix.
+A modified resource with a matching filename causes an error. A failed export
+can leave unreferenced assets but preserves the main destination.
+
+GLB and glTF retain the texture, normals and per-corner shading. USD uses
+texture scale for uniform face lighting. Varying corner light produces a
+warning or a strict error. OBJ readers differ on alpha and surface lighting.
 
 ## Notices, fidelity and limits
 
 `RenderWarning` groups repeated mesh-render issues with capped examples:
 missing textures/models, approximate entities, markers and omissions.
-`strict=True` / `--strict` on hero and 3D exports rejects reported
+`strict=True` / `--strict` on isometric, hero and 3D exports rejects reported
 approximations before writing. Reused banks retain notices. CLI warnings go
 to stderr and successful paths to stdout. This checks known fallback paths,
 not pixel-perfect fidelity or printability.
 
-Bedrock input can additionally emit `ConversionWarning`; hero/export entry
-points propagate strictness to translation. For strict Bedrock projections
-or SVG, preload with `structura_core.load_structure(..., strict=True)`.
+Bedrock and Alpha input can also emit `ConversionWarning`. All entry points
+pass strictness to the input translator. For projections and SVG, strict
+mode applies to translation only.
 Java preview conversion retains bounds, authored air and entity payloads
 without datapack cleanup. Litematic supports disjoint regions and signed
-sizes; overlaps require `--region`. Legacy `.schematic` needs `[legacy]`;
-other Amulet inputs are not verified.
+sizes. Overlaps require `--region`. Core can read Alpha block layouts
+directly. Install `[legacy]` to translate Alpha
+entities and block entities through Amulet.
 
 Textured mesh outputs share `geometry.TexturedMesh` (NumPy points, quads, UVs,
 alpha modes and RGBA atlas), built by `mesh.build_textured_geometry`.
@@ -151,8 +185,8 @@ open planes and intersecting shapes may need repair/thickening for printing.
 
 | Guard | Default | Override |
 |---|---|---|
-| Input / decompressed NBT bytes | 256 MiB each | preload with core's `max_nbt_bytes` |
-| Decoded Litematic/Sponge/Bedrock cells | 2,000,000 | `max_blocks` / `--max-blocks` on applicable loaders/CLI |
+| Input / decompressed NBT bytes | 256 MiB each | `max_nbt_bytes` / `--max-nbt-bytes` |
+| Authored Java cells or decoded region cells | 2,000,000 | `max_blocks` / `--max-blocks` on applicable loaders/CLI |
 | Image pixels | 16,000,000 | `max_pixels` / `--max-pixels` |
 | Mesh bounding-box cells | 16,000,000 | `max_voxels` / `--max-voxels` |
 | Atlas side | 2048 pixels | `max_atlas_size` / `--max-atlas-size` |
@@ -184,18 +218,17 @@ resource/cache details, backend output status and the graphics test result.
 ## Compact examples and showcase
 
 `structura-render examples ./examples` copies the authored Java 1.21.1 demo.
-Add `--showcase` for 1,195 non-air block IDs in the 26.2 reference and 162
-entity IDs handled by the renderer. Use 26.2 resources for the catalogs.
-They cover representative states and selected cases, not every dynamic variant
-or a guarantee of fidelity; technical/invisible entities are included.
+Add `--showcase` to get the cat, lighthouse and floating windmill from the gallery.
+The same option includes two catalogs of 1,195 non-air block IDs and 162 entity
+IDs. Use 26.2 resources for the catalogs. They include representative states,
+technical blocks and invisible entities. See `coverage.json` for counts and hashes.
 
-The three compressed inputs total about 48 KiB. `coverage.json` stores counts
-and hashes. Repeated copying preserves modified files. The bundled README
-explains regeneration; no rendered outputs or game assets are bundled.
+The six builds total less than 80 KiB compressed. Copying into a directory with
+a modified example stops before writing. The package includes no game assets.
 
 ## Command compatibility
 
-The unified CLI and `python -m structura_render` accept `projections`, `png`,
+The unified CLI and `python -m structura_render` accept `projections`, `iso`, `png`,
 `svg`, `glb`, `gltf`, `obj`, `stl`, `usd`, `usda`, `usdc`, `usdz`, `vox`, `doctor`
 and `examples`. The existing dedicated render/export commands remain supported.
 `--help` works without optional backends or game assets. For a temporary tool:

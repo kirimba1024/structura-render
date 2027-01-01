@@ -193,3 +193,17 @@ def test_lossless_webp_recipe_preserves_projection_pixels(tmp_path):
     with Image.open(output) as restored:
         assert restored.format == "WEBP"
         np.testing.assert_array_equal(restored.convert("RGB"), image)
+
+
+def test_vox_reduction_weights_cells_and_is_independent_of_palette_order():
+    from structura_render.vox import _reduce_palette
+
+    histogram = {(10, 0, 0): 1000, (120, 0, 0): 1, (250, 0, 0): 1}
+    assert _reduce_palette(histogram) == {color: color for color in histogram}
+    assert set(_reduce_palette(histogram, 1).values()) == {(10, 0, 0)}
+    reduced = _reduce_palette(histogram, 2)
+    assert reduced == _reduce_palette(dict(reversed(list(histogram.items()))), 2)
+    assert len(set(reduced.values())) == 2
+    assert reduced[10, 0, 0] == (10, 0, 0)
+    full = {(i % 256, i // 256, 40): i + 1 for i in range(520)}
+    assert len(set(_reduce_palette(full).values())) <= 255

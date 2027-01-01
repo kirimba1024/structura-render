@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.8.8
+
+- Bundle a lighthouse, ginger cat and floating windmill with `examples --showcase`.
+- Save one view directly with `render_projection(source, output)` or keep it in memory.
+- Add `render`, `render_isometric` and `structura-render iso` for CPU previews with the base install.
+  Choose coloured blocks or locally installed resources. Use `--rotation` for four viewing angles.
+- Keep cherry leaves pink. Improve snow, ice and coloured powder in previews.
+- Require structura-core 0.6.7 for native Alpha block layouts and checked file selectors.
+- Share Core selection and size limits across renderers. Pass Sponge v1 source versions directly.
+  Missing versions now produce an actionable error instead of trying a legacy conversion.
+- Export GLB/glTF normals and per-vertex shading. Keep uniform face lighting in USD and
+  report the loss of varying corner shading before publishing. Protect modified resource files.
+- Build flat surfaces from occupied cells and weight VOX palette reduction by cell counts.
+- Exercise six input formats against nine model extensions, including reopening mesh and USD outputs.
 
 - Preserve blended voxel height bounds through LOD reduction and emit only exposed strips
   between adjacent fluids; keep conservative opaque caps separate from fluid occlusion.

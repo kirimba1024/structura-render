@@ -2,10 +2,10 @@
 
 import struct
 import warnings
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 from structura_core import AIR_NAMES
 from structura_core.limits import DEFAULT_MAX_BLOCKS, check_volume
 
@@ -32,6 +32,39 @@ def _chunk(name, data=b"", children=b""):
     return name.encode("ascii") + _ints(len(data), len(children)) + data + children
 
 
+def _reduce_palette(histogram, capacity=255):
+    colors = sorted(histogram)
+    if len(colors) <= capacity:
+        return dict(zip(colors, colors))
+    samples = np.array(colors, dtype=np.float64)
+    weights = np.array([histogram[color] for color in colors], dtype=np.int64)
+
+    def box(rows):
+        values, counts = samples[rows], weights[rows]
+        mean = np.average(values, axis=0, weights=counts)
+        variance = counts @ ((values - mean) ** 2)
+        return variance.sum(), int(variance.argmax()), rows, np.floor(mean + .5).astype(np.int32)
+
+    boxes = [box(np.arange(len(samples)))]
+    while len(boxes) < capacity:
+        index = max(range(len(boxes)), key=lambda i: boxes[i][0] if len(boxes[i][2]) > 1 else -1)
+        _, axis, rows, _ = boxes[index]
+        ordered = rows[np.lexsort((rows, samples[rows, axis]))]
+        cumulative = np.cumsum(weights[ordered])
+        split = min(len(rows) - 1, 1 + int(np.searchsorted(cumulative, cumulative[-1] // 2)))
+        boxes[index] = box(ordered[:split])
+        boxes.append(box(ordered[split:]))
+    reduced = sorted({tuple(map(int, mean)) for _, _, _, mean in boxes})
+    targets = np.asarray(reduced, dtype=np.int32)
+    result = {}
+    for start in range(0, len(colors), 512):
+        chunk = samples[start:start + 512].astype(np.int32)
+        errors = ((chunk[:, None] - targets) ** 2).sum(axis=2)
+        for row, nearest in enumerate(errors.argmin(axis=1)):
+            result[colors[start + row]] = reduced[nearest]
+    return result
+
+
 def export_vox(src, output, *, max_blocks=DEFAULT_MAX_BLOCKS, strict=False):
     """Export one coloured cube per visible block; omit Minecraft entity models."""
     src.validate()
@@ -39,8 +72,9 @@ def export_vox(src, output, *, max_blocks=DEFAULT_MAX_BLOCKS, strict=False):
     output = Path(output)
     if output.suffix.lower() != ".vox":
         raise ValueError("VOX output must end in .vox")
-    used = sorted({index for index in src.present.values()
-                   if src.palette[index] not in AIR_NAMES | {"minecraft:structure_void"}})
+    counts = Counter(src.present.values())
+    invisible = AIR_NAMES | {"minecraft:structure_void"}
+    used = sorted(index for index in counts if src.palette[index] not in invisible)
     if not used:
         raise ValueError("structure produced no visible voxels")
     colors = [block_color(src.palette[index], "family") for index in used]
@@ -52,18 +86,19 @@ def export_vox(src, output, *, max_blocks=DEFAULT_MAX_BLOCKS, strict=False):
         losses.append("transparency replaced by opaque palette colours")
     if src.entities:
         losses.append(f"{len(src.entities)} entity model(s) omitted")
-    if len(set(colors)) > 255:
-        image = Image.fromarray(np.asarray([colors], dtype=np.uint8))
-        reduced = image.quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-        colors = [tuple(color) for color in np.asarray(reduced.convert("RGB"))[0]]
+    histogram = Counter()
+    for index, color in zip(used, colors):
+        histogram[color] += counts[index]
+    if len(histogram) > 255:
         losses.append("colours quantized to at most 255 palette entries")
     if losses:
         message = "VOX approximation: " + "; ".join(losses)
         if strict:
             raise ValueError(message)
         warnings.warn(message, RenderWarning, stacklevel=2)
-    palette = {color: index + 1 for index, color in enumerate(dict.fromkeys(colors))}
-    indices = {index: palette[color] for index, color in zip(used, colors)}
+    mapping = _reduce_palette(histogram)
+    palette = {color: index + 1 for index, color in enumerate(sorted(set(mapping.values())))}
+    indices = {index: palette[mapping[color]] for index, color in zip(used, colors)}
     chunks = {}
     size = src.size[0], src.size[2], src.size[1]
     for (x, y, z), state in sorted(src.present.items()):

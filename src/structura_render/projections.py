@@ -9,7 +9,7 @@ from typing import Iterable, Literal, Optional, Tuple, Union
 import numpy as np
 from PIL import Image, ImageDraw
 from structura_core import Structure
-from structura_core.limits import DEFAULT_MAX_BLOCKS
+from structura_core.limits import DEFAULT_MAX_BLOCKS, DEFAULT_MAX_NBT_BYTES
 
 from .block_colours import (
     COLORS as COLORS,
@@ -17,7 +17,7 @@ from .block_colours import (
     family as family,
 )
 from .export_io import write_image
-from .legacy_input import load_structure
+from .legacy_input import add_input_options, input_options, load_structure
 from .overlays import ProjectionOverlays, draw_overlays, load_overlays
 from .projection_grid import (
     DEFAULT_MAX_PIXELS as DEFAULT_MAX_PIXELS,
@@ -89,18 +89,25 @@ def compose(panels, output=None, caption=None):
     return canvas
 
 
-def render_projection(source: Union[str, PathLike[str], Structure], *,
+def render_projection(source: Union[str, PathLike[str], Structure], output: Optional[Union[str, PathLike[str]]] = None, *,
                       view: Literal["top", "bottom", "north", "south", "west", "east"] = "top",
                       scale: int = 16, color_mode: Literal["family", "block"] = "family",
                       transparent: bool = False, max_pixels: int = DEFAULT_MAX_PIXELS,
                       overlays: Optional[ProjectionOverlays] = None,
-                      depth: Optional[Tuple[int, int]] = None) -> Image.Image:
-    """Return one unframed Pillow image from a path or in-memory Structure."""
+                      depth: Optional[Tuple[int, int]] = None,
+                      region: Optional[str] = None, palette_index: Optional[int] = None,
+                      source_data_version: Optional[int] = None, max_blocks: int = DEFAULT_MAX_BLOCKS,
+                      max_nbt_bytes: int = DEFAULT_MAX_NBT_BYTES, strict: bool = False) -> Image.Image:
+    """Return one unframed Pillow image and optionally save it to output."""
     if color_mode not in {"family", "block"}:
         raise ValueError("color_mode must be 'family' or 'block'")
-    src = load_structure(source)
-    return _projection_image(src, view=view, scale=scale, color_mode=color_mode, transparent=transparent,
-                             max_pixels=max_pixels, overlays=overlays, depth=depth)
+    src = load_structure(source, region=region, palette_index=palette_index, source_data_version=source_data_version,
+                         max_blocks=max_blocks, max_nbt_bytes=max_nbt_bytes, strict=strict)
+    image = _projection_image(src, view=view, scale=scale, color_mode=color_mode, transparent=transparent,
+                              max_pixels=max_pixels, overlays=overlays, depth=depth)
+    if output is not None:
+        write_image(image, output)
+    return image
 
 
 def _projection_image(src, *, view, scale, color_mode, transparent, max_pixels, overlays, depth):
@@ -125,11 +132,15 @@ def render_projections(source: Union[str, PathLike[str], Structure], output: Opt
                        views: Iterable[Literal["top", "bottom", "north", "south", "west", "east"]] = tuple(VIEWS),
                        scale: int = 16, color_mode: Literal["family", "block"] = "family",
                        max_pixels: int = DEFAULT_MAX_PIXELS, overlays: Optional[ProjectionOverlays] = None,
-                       depth: Optional[Tuple[int, int]] = None) -> Image.Image:
+                       depth: Optional[Tuple[int, int]] = None,
+                       region: Optional[str] = None, palette_index: Optional[int] = None,
+                       source_data_version: Optional[int] = None, max_blocks: int = DEFAULT_MAX_BLOCKS,
+                       max_nbt_bytes: int = DEFAULT_MAX_NBT_BYTES, strict: bool = False) -> Image.Image:
     """Return a sheet of named projections; optionally save it atomically."""
     if color_mode not in {"family", "block"}:
         raise ValueError("color_mode must be 'family' or 'block'")
-    src = load_structure(source)
+    src = load_structure(source, region=region, palette_index=palette_index, source_data_version=source_data_version,
+                         max_blocks=max_blocks, max_nbt_bytes=max_nbt_bytes, strict=strict)
     views = tuple(views)
     sizes = [_projection_size(src.size, view, scale) for view in views]
     for view in views:
@@ -145,11 +156,11 @@ def render_projections(source: Union[str, PathLike[str], Structure], output: Opt
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("src")
     parser.add_argument("output")
-    parser.add_argument("--region", help="one named Litematic region")
-    parser.add_argument("--max-blocks", type=int, default=DEFAULT_MAX_BLOCKS)
+    add_input_options(parser)
+    parser.add_argument("--strict", action="store_true", help="reject reported input translation losses")
     parser.add_argument("--max-pixels", type=int, default=DEFAULT_MAX_PIXELS)
     parser.add_argument("--ground-y", type=int, help="local building level, drawn as a dashed line")
     parser.add_argument("--overlays", type=Path, help="NPZ with boolean envelope/aura/cavern_aura arrays")
@@ -169,12 +180,12 @@ def main(argv=None):
 
     output = Path(args.output)
     try:
-        structure = load_structure(args.src, region=args.region, max_blocks=args.max_blocks)
+        structure = load_structure(args.src, **input_options(args), strict=args.strict)
         overlays = (load_overlays(args.overlays, structure.size, max_blocks=args.max_blocks, ground_y=args.ground_y)
                     if args.overlays is not None else ProjectionOverlays(ground_y=args.ground_y))
-        render_projections(structure, output, views=args.views, scale=args.scale,
+        render_projections(structure, output, max_blocks=args.max_blocks, views=args.views, scale=args.scale,
                            color_mode=args.color_mode, max_pixels=args.max_pixels, overlays=overlays, depth=args.depth)
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, ImportError, RuntimeError) as error:
         parser.error(str(error))
     print(output)
 

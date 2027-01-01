@@ -1,40 +1,34 @@
-# Small, reproducible render inputs
+# Try a build
 
-`demo.nbt` is an authored house with stairs, windows, leaves, water, a chest and
-a bilingual sign. It targets Java 1.21.1 and needs no resources for projections:
-
-```sh
-structura-render projections demo.nbt demo.png
-```
-
-Install `[hero]` or `[gltf]` and point at a matching Minecraft client for textures:
+Run these commands in the folder with `demo.nbt`. The house includes a sign,
+a chest, stairs, windows, water and trees. Both commands work without game files.
 
 ```sh
-structura-render png demo.nbt house.png --orthographic --transparent
-structura-render glb demo.nbt house.glb
+structura-render iso demo.nbt house.png --no-textures
+structura-render svg demo.nbt floor.svg --depth 1 4
 ```
 
-The `--showcase` option additionally copies two compact diagnostic catalogs:
+## Gallery
 
-- `blocks.nbt`: all 1,195 non-air block IDs from the Java 26.2 reference assets,
-  plus selected slab/stair orientations and shapes. This is one representative
-  per ID and selected edge cases, not every combination of block properties.
-- `entities.nbt`: all 162 entity IDs handled by this renderer, with labels,
-  signs, banners, paintings, item frames and equipment. Legacy aliases and
-  technical markers are intentionally included as renderer fixtures.
+`structura-render examples demo --showcase` also puts these three Java 1.21.1
+builds in `demo`. Use your Java client for textures. To use plain colours,
+add `--no-textures`.
 
-Use Java 26.2 assets for the full catalogs. Paintings also need the adjacent
-`data/minecraft/painting_variant` registry (included when a client jar is used).
-The catalog DataVersion is 4903, verified against the official 26.2 client.
-These are static render probes; game-valid placement of every technical or
-legacy entity is not claimed. Invisible technical blocks can remain invisible.
-Catalog membership does not certify exact geometry, animation or every variant.
+```sh
+structura-render iso cat.nbt cat.png --transparent
+structura-render iso lighthouse.nbt coast.png --transparent --rotation 1
+structura-render iso mill.nbt mill.png --transparent
+```
 
-`coverage.json` records counts, dimensions and file hashes. PNGs, atlases and
-3D exports are generated only on request. No client textures or models are bundled.
-Copying the same examples again is harmless; modified files are not overwritten.
+## Catalogs
 
-The existing Structura repository tools `build_block_gallery.py` and
-`build_render_probe.py` remain the sources of the full catalogs;
-`tools/build_examples.py` rebuilds this compact package from their saved inputs.
-The probe generator's optional `--pages` produces smaller review pages on demand.
+`--showcase` includes two catalogs for checking block and entity support.
+Use Java 26.2 assets for these files.
+
+- `blocks.nbt` covers 1,195 non-air block IDs and selected stair and slab shapes.
+- `entities.nbt` includes all 162 entity IDs handled by the renderer, including
+  legacy aliases and invisible markers. These are static test cases.
+- `coverage.json` gives counts, dimensions and file hashes for the catalogs and house.
+
+Use a client jar for the painting registry. No client textures or models are bundled.
+The copy command leaves any changed files alone.
